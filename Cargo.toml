@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = ["cli", "core"]
+
+[workspace.dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+hex = "0.4"
+md-5 = "0.10"
+rand = "0.9"
+scrypt = "0.11"
+sha2 = "0.10"
+sha3 = "0.10"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"]}
