@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["cli", "core"]
+members = ["core"]
 
 [workspace.dependencies]
 anyhow = "1"
