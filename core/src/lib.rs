@@ -11,12 +11,10 @@
 mod algorithm;
 mod error;
 mod hashfile;
-mod hashing;
 mod passwords;
 mod thread_helpers;
 
 pub use algorithm::Algorithm;
 pub use error::{PassCrackerError, Result};
 pub use hashfile::{dump_hashes, Header, VERSION};
-pub use hashing::{hash_passwords, PasswordList};
 pub use passwords::generate_passwords;
