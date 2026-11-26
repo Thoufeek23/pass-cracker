@@ -85,6 +85,11 @@ impl PasswordList {
     pub fn password_len(&self) -> u8 {
         self.password_len
     }
+
+    /// The passwords in file order
+    pub fn passwords(&self) -> &[String] {
+        &self.passwords
+    }
 }
 
 /// Writes a complete hash file (header, then hashes) for list
