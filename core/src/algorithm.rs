@@ -48,6 +48,21 @@ impl Algorithm {
         }
     }
 
+    /// Checks that rainbow tables can use this algorithm (md5, sha256 and sha3-512 only)
+    ///
+    /// # Errors
+    ///
+    /// PassCrackerError::InvalidParameter for scrypt
+    pub fn check_table_support(self) -> Result<()> {
+        match self {
+            Self::Md5 | Self::Sha256 | Self::Sha3512 => Ok(()),
+            Self::Scrypt => Err(PassCrackerError::InvalidParameter {
+                name: "algorithm",
+                reason: "scrypt can not be used for rainbow tables (use md5, sha256 or sha3-512)",
+            }),
+        }
+    }
+
     /// Hashes one password
     ///
     /// # Errors
