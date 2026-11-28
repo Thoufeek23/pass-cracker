@@ -76,6 +76,37 @@ impl Header {
     }
 }
 
+/// A whole hash file held in memory (used by crack)
+#[derive(Clone, Debug)]
+pub struct HashFile {
+    /// The file's header
+    pub header: Header,
+    /// The hashes in file order
+    pub hashes: Vec<Vec<u8>>,
+}
+
+impl HashFile {
+    /// Reads a whole hash file
+    ///
+    /// # Errors
+    ///
+    /// Anything from Header::read, PassCrackerError::TruncatedData if the data ends mid-hash, or PassCrackerError::Io
+    pub fn read<R: Read>(mut input: R) -> Result<Self> {
+        let header = Header::read(&mut input)?;
+        let mut data = Vec::new();
+        input.read_to_end(&mut data)?;
+        let width = header.algorithm.width();
+        if data.len() % width != 0 {
+            return Err(PassCrackerError::TruncatedData {
+                trailing: data.len() % width,
+                width,
+            });
+        }
+        let hashes = data.chunks(width).map(|hash| hash.to_vec()).collect();
+        Ok(Self { header, hashes })
+    }
+}
+
 /// Fills buf from the header turning a short file into InvalidHeader
 fn read_header_bytes<R: Read>(input: &mut R, buf: &mut [u8]) -> Result<()> {
     input.read_exact(buf).map_err(|e| {
