@@ -7,7 +7,10 @@ use std::path::PathBuf;
 
 use anyhow::{anyhow, Result};
 use clap::{Parser, Subcommand};
-use pass_cracker_core::{dump_hashes, generate_passwords, hash_passwords, Algorithm, PasswordList};
+use pass_cracker_core::{
+    crack, dump_hashes, dump_rainbow_table, generate_passwords, generate_rainbow_table,
+    hash_passwords, Algorithm, HashFile, PasswordList, RainbowTable,
+};
 use tracing_subscriber::EnvFilter;
 
 /// Generate and crack password hashes
@@ -20,7 +23,7 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Commands {
-    /// Generate random printable-ASCII passwords
+    /// Generate random printable ASCII passwords
     GenPasswords {
         /// Characters per password
         #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u8).range(1..))]
@@ -56,6 +59,61 @@ enum Commands {
         #[arg(long)]
         in_file: PathBuf,
     },
+    /// Build a rainbow table (one chain per seed password)
+    GenRainbowTable {
+        /// Seed passwords one per line (gen-passwords format)
+        #[arg(long)]
+        in_file: PathBuf,
+        /// write the rainbow table
+        #[arg(long)]
+        out_file: PathBuf,
+        /// Links per chain
+        #[arg(long, default_value_t = 5, value_parser = parse_positive)]
+        num_links: usize,
+        /// One of md5, sha256, sha3-512
+        #[arg(long, default_value = "md5", value_parser = str::parse::<Algorithm>)]
+        algorithm: Algorithm,
+        /// Number of worker threads
+        #[arg(long, default_value_t = 1, value_parser = parse_positive)]
+        threads: usize,
+    },
+    /// Print a rainbow table as text
+    DumpRainbowTable {
+        /// A file produced by gen-rainbow-table
+        #[arg(long)]
+        in_file: PathBuf,
+    },
+    /// Crack hashes against a rainbow table
+    Crack {
+        /// The rainbow table to crack against
+        #[arg(long)]
+        in_file: PathBuf,
+        /// Hashes to crack (gen-hashes format)
+        #[arg(long)]
+        hashes: PathBuf,
+        /// write results (stdout if not given)
+        #[arg(long)]
+        out_file: Option<PathBuf>,
+        /// Number of worker threads
+        #[arg(long, default_value_t = 1, value_parser = parse_positive)]
+        threads: usize,
+    },
+}
+
+/// Opens path for buffered reading
+fn open_input(path: &PathBuf) -> Result<BufReader<File>> {
+    let file = File::open(path).map_err(|e| anyhow!("opening {}: {e}", path.display()))?;
+    Ok(BufReader::new(file))
+}
+
+/// Opens out_file for writing or stdout when it is None
+fn open_output(out_file: Option<&PathBuf>) -> Result<Box<dyn Write>> {
+    Ok(match out_file {
+        Some(path) => Box::new(BufWriter::new(
+            File::create(path).map_err(|e| anyhow!("creating {}: {e}", path.display()))?,
+        )),
+        None => Box::new(BufWriter::new(io::stdout().lock())),
+    })
 }
 
 /// Parses an integer (that must be greater than zero)
@@ -86,12 +144,7 @@ fn main() -> Result<()> {
             threads,
             out_file,
         } => {
-            let mut out: Box<dyn Write> = match &out_file {
-                Some(path) => Box::new(BufWriter::new(
-                    File::create(path).map_err(|e| anyhow!("creating {}: {e}", path.display()))?,
-                )),
-                None => Box::new(BufWriter::new(io::stdout().lock())),
-            };
+            let mut out = open_output(out_file.as_ref())?;
             generate_passwords(chars, num, threads, &mut out)
                 .map_err(|e| anyhow!("generating passwords: {e}"))?;
         }
@@ -101,9 +154,7 @@ fn main() -> Result<()> {
             algorithm,
             threads,
         } => {
-            let input =
-                File::open(&in_file).map_err(|e| anyhow!("opening {}: {e}", in_file.display()))?;
-            let list = PasswordList::read(BufReader::new(input))
+            let list = PasswordList::read(open_input(&in_file)?)
                 .map_err(|e| anyhow!("reading passwords from {}: {e}", in_file.display()))?;
             let file = File::create(&out_file)
                 .map_err(|e| anyhow!("creating {}: {e}", out_file.display()))?;
@@ -112,11 +163,51 @@ fn main() -> Result<()> {
                 .map_err(|e| anyhow!("writing hashes to {}: {e}", out_file.display()))?;
         }
         Commands::DumpHashes { in_file } => {
-            let input =
-                File::open(&in_file).map_err(|e| anyhow!("opening {}: {e}", in_file.display()))?;
             let mut out = BufWriter::new(io::stdout().lock());
-            dump_hashes(BufReader::new(input), &mut out)
+            dump_hashes(open_input(&in_file)?, &mut out)
                 .map_err(|e| anyhow!("dumping {}: {e}", in_file.display()))?;
+        }
+        Commands::GenRainbowTable {
+            in_file,
+            out_file,
+            num_links,
+            algorithm,
+            threads,
+        } => {
+            let seeds = PasswordList::read(open_input(&in_file)?)
+                .map_err(|e| anyhow!("reading seeds from {}: {e}", in_file.display()))?;
+            // The table is built in memory, so a bad input never leaves a file behind
+            let table = generate_rainbow_table(&seeds, algorithm, num_links as u128, threads)
+                .map_err(|e| anyhow!("building a table from {}: {e}", in_file.display()))?;
+            std::fs::write(&out_file, table)
+                .map_err(|e| anyhow!("writing {}: {e}", out_file.display()))?;
+        }
+        Commands::DumpRainbowTable { in_file } => {
+            let mut out = BufWriter::new(io::stdout().lock());
+            dump_rainbow_table(open_input(&in_file)?, &mut out)
+                .map_err(|e| anyhow!("dumping {}: {e}", in_file.display()))?;
+        }
+        Commands::Crack {
+            in_file,
+            hashes,
+            out_file,
+            threads,
+        } => {
+            let table = RainbowTable::read(open_input(&in_file)?)
+                .map_err(|e| anyhow!("reading rainbow table {}: {e}", in_file.display()))?;
+            let hash_file = HashFile::read(open_input(&hashes)?)
+                .map_err(|e| anyhow!("reading hashes {}: {e}", hashes.display()))?;
+            let results = crack(&table, &hash_file, threads)
+                .map_err(|e| anyhow!("cracking {}: {e}", hashes.display()))?;
+            if results.is_empty() {
+                // Nothing cracked is not an error, but the spec wants a nonzero exit.
+                // We have not opened the output file yet, so there is nothing to flush.
+                eprintln!("No passwords found.");
+                std::process::exit(1);
+            }
+            let mut out = open_output(out_file.as_ref())?;
+            out.write_all(&results)?;
+            out.flush()?;
         }
     }
     Ok(())
