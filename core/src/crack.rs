@@ -12,6 +12,66 @@ use crate::rainbow_table::RainbowTable;
 use crate::reduction::Reducer;
 use crate::thread_helpers::map_chunks;
 
+/// A table prepared for repeated lookups
+///
+/// Building one maps every chain end to the starts that reach it and makes the reducer once so the table can be searched for many hashes (and by many threads since searching only reads). The server keeps one per uploaded table
+///
+/// It owns its own copy of the chains so the server can build it once at upload and keep only the searcher
+pub struct TableSearcher {
+    algorithm: Algorithm,
+    password_len: u8,
+    num_links: u128,
+    ends: HashMap<Vec<u8>, Vec<Vec<u8>>>,
+    reducer: Reducer,
+}
+
+impl TableSearcher {
+    /// Prepares table for searching
+    ///
+    /// # Errors
+    ///
+    /// PassCrackerError::UnsupportedPasswordLength if the table has no password length, which only happens for a table with no chains (nothing to search anyway)
+    pub fn new(table: &RainbowTable) -> Result<Self> {
+        let mut ends: HashMap<Vec<u8>, Vec<Vec<u8>>> = HashMap::new();
+        for (start, end) in &table.chains {
+            ends.entry(end.clone()).or_default().push(start.clone());
+        }
+        let reducer = Reducer::new(table.header.password_len)?;
+        Ok(Self {
+            algorithm: table.header.algorithm,
+            password_len: table.header.password_len,
+            num_links: table.header.num_links,
+            ends,
+            reducer,
+        })
+    }
+
+    /// The algorithm this table cracks
+    pub fn algorithm(&self) -> Algorithm {
+        self.algorithm
+    }
+
+    /// The password length this table cracks
+    pub fn password_len(&self) -> u8 {
+        self.password_len
+    }
+
+    /// Searches for a password whose hash is target, or None if this table does not contain it
+    ///
+    /// # Errors
+    ///
+    /// PassCrackerError::InvalidParameter if target is shorter than 16 bytes, or anything from the hashing step
+    pub fn find(&self, target: &[u8]) -> Result<Option<Vec<u8>>> {
+        find(
+            target,
+            self.algorithm,
+            self.num_links,
+            &self.reducer,
+            &self.ends,
+        )
+    }
+}
+
 /// Cracks every hash in hashes against table and returns the output
 ///
 /// The output is empty when nothing cracked. The hashes are split into one chunk per thread and every thread searches the same read-only table. A hash that appears twice and cracks is reported twice
@@ -38,11 +98,7 @@ pub fn crack(table: &RainbowTable, hashes: &HashFile, threads: usize) -> Result<
         return Ok(Vec::new());
     }
 
-    let mut ends: HashMap<&[u8], Vec<&[u8]>> = HashMap::new();
-    for (start, end) in &table.chains {
-        ends.entry(end).or_default().push(start);
-    }
-    let reducer = Reducer::new(header.password_len)?;
+    let searcher = TableSearcher::new(table)?;
     tracing::info!(
         algorithm = header.algorithm.name(),
         chains = table.chains.len(),
@@ -54,8 +110,7 @@ pub fn crack(table: &RainbowTable, hashes: &HashFile, threads: usize) -> Result<
     let chunks = map_chunks(&hashes.hashes, threads, |chunk| {
         let mut lines = Vec::new();
         for hash in chunk {
-            if let Some(password) = find(hash, header.algorithm, header.num_links, &reducer, &ends)?
-            {
+            if let Some(password) = searcher.find(hash)? {
                 lines.extend_from_slice(hex::encode(hash).as_bytes());
                 lines.push(b'\t');
                 lines.extend_from_slice(&password);
@@ -73,7 +128,7 @@ fn find(
     algorithm: Algorithm,
     num_links: u128,
     reducer: &Reducer,
-    ends: &HashMap<&[u8], Vec<&[u8]>>,
+    ends: &HashMap<Vec<u8>, Vec<Vec<u8>>>,
 ) -> Result<Option<Vec<u8>>> {
     let mut candidate = vec![0u8; usize::from(reducer.password_len())];
     // The last position is the cheapest to check (one reduction to the end) so starting there
@@ -82,12 +137,12 @@ fn find(
         reducer.reduce(target, position, &mut candidate)?;
         walk_chain(&mut candidate, algorithm, reducer, position + 1, num_links)?;
 
-        let Some(starts) = ends.get(candidate.as_slice()) else {
+        let Some(starts) = ends.get(&candidate) else {
             continue;
         };
         for start in starts {
             // Rebuild the chain up to p_position and confirm H(p_position) == target
-            let mut password = start.to_vec();
+            let mut password = start.clone();
             walk_chain(&mut password, algorithm, reducer, 0, position)?;
             if algorithm.hash(&password)? == target {
                 return Ok(Some(password));
