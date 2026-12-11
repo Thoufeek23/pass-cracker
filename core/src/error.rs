@@ -86,6 +86,10 @@ pub enum PassCrackerError {
     #[error("unsupported reduction function {0} (only reduction 0 is supported)")]
     UnsupportedReduction(u8),
 
+    /// Error for a malformed wire-protocol frame (bad magic, version, length, or encoding)
+    #[error("protocol error: {0}")]
+    Protocol(String),
+
     /// Error for a hashes file that does not match the table it is cracked against
     #[error("hashes file is {hashes_algorithm} with password length {hashes_len}, but the table is {table_algorithm} with password length {table_len}")]
     TableMismatch {

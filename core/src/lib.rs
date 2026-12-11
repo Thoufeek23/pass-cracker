@@ -23,9 +23,10 @@ mod passwords;
 mod rainbow_table;
 mod reduction;
 mod thread_helpers;
+pub mod wire;
 
 pub use algorithm::Algorithm;
-pub use crack::crack;
+pub use crack::{crack, TableSearcher};
 pub use dump_table::dump_rainbow_table;
 pub use error::{PassCrackerError, Result};
 pub use gen_table::generate_rainbow_table;
