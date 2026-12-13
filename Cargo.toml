@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["cli", "core"]
+members = ["cli", "core", "server", "client"]
 
 [workspace.dependencies]
 anyhow = "1"
@@ -12,6 +12,11 @@ rand = "0.9"
 scrypt = "0.11"
 sha2 = "0.10"
 sha3 = "0.10"
+stretto = "0.8"
 thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "macros", "sync", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"]}
+pass-cracker-core = { path = "core" }
+pass-cracker-server = { path = "server" }
+pass-cracker-client = { path = "client" }

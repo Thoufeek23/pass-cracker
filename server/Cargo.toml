@@ -1,0 +1,12 @@
+[package]
+name = "pass-cracker-server"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+pass-cracker-core = { workspace = true }
+hex.workspace = true
+stretto.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
