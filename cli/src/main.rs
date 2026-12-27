@@ -5,7 +5,7 @@ use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Write};
 use std::path::PathBuf;
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use clap::{Parser, Subcommand};
 use pass_cracker_core::{
     crack, dump_hashes, dump_rainbow_table, generate_passwords, generate_rainbow_table,
@@ -97,6 +97,58 @@ enum Commands {
         /// Number of worker threads
         #[arg(long, default_value_t = 1, value_parser = parse_positive)]
         threads: usize,
+    },
+    /// Run the pass-cracker network server
+    Server {
+        /// IP address to bind
+        #[arg(long, default_value = "127.0.0.1")]
+        bind: String,
+        /// Port to bind
+        #[arg(long, default_value_t = 2025, value_parser = clap::value_parser!(u16).range(1..))]
+        port: u16,
+        /// Total threads for cracking, across all clients
+        #[arg(long, default_value_t = 1, value_parser = parse_positive)]
+        compute_threads: usize,
+        /// Threads for the async runtime
+        #[arg(long, default_value_t = 1, value_parser = parse_positive)]
+        async_threads: usize,
+        /// Cache already-cracked hashes
+        #[arg(long)]
+        cache_size: Option<usize>,
+    },
+    /// Talk to a pass-cracker server
+    Client {
+        #[command(subcommand)]
+        command: ClientCommands,
+    },
+}
+
+/// The client subcommands
+#[derive(Subcommand, Debug)]
+enum ClientCommands {
+    /// Upload a rainbow table to the server under a name
+    Upload {
+        /// Server address
+        #[arg(long)]
+        server: String,
+        /// Rainbow table to upload
+        #[arg(long)]
+        in_file: PathBuf,
+        /// Name to store the table under
+        #[arg(long)]
+        name: String,
+    },
+    /// Send a hashes file and print the server's crack results
+    Crack {
+        /// Server address
+        #[arg(long)]
+        server: String,
+        /// Hashes to crack
+        #[arg(long)]
+        in_file: PathBuf,
+        /// Results file
+        #[arg(long)]
+        out_file: Option<PathBuf>,
     },
 }
 
@@ -209,6 +261,58 @@ fn main() -> Result<()> {
             out.write_all(&results)?;
             out.flush()?;
         }
+        Commands::Server {
+            bind,
+            port,
+            compute_threads,
+            async_threads,
+            cache_size,
+        } => {
+            pass_cracker_server::run(pass_cracker_server::ServerConfig {
+                bind,
+                port,
+                compute_threads,
+                async_threads,
+                cache_size,
+            })
+            .context("running the server")?;
+        }
+        Commands::Client { command } => run_client(command)?,
     }
     Ok(())
+}
+
+/// Runs a client subcommand
+fn run_client(command: ClientCommands) -> Result<()> {
+    let response = match &command {
+        ClientCommands::Upload {
+            server,
+            in_file,
+            name,
+        } => pass_cracker_client::upload(server, in_file, name)
+            .with_context(|| format!("uploading {} to {server}", in_file.display()))?,
+        ClientCommands::Crack {
+            server, in_file, ..
+        } => pass_cracker_client::crack(server, in_file)
+            .with_context(|| format!("cracking {} against {server}", in_file.display()))?,
+    };
+
+    if response.status == pass_cracker_core::wire::STATUS_OK {
+        match &command {
+            ClientCommands::Crack { out_file, .. } => {
+                let mut out = open_output(out_file.as_ref())?;
+                out.write_all(&response.payload)?;
+                out.flush()?;
+            }
+            ClientCommands::Upload { .. } => {
+                let mut out = io::stdout().lock();
+                out.write_all(&response.payload)?;
+                out.flush()?;
+            }
+        }
+        Ok(())
+    } else {
+        eprintln!("{}", String::from_utf8_lossy(&response.payload));
+        std::process::exit(1);
+    }
 }

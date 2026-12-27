@@ -11,5 +11,7 @@ path = "src/main.rs"
 anyhow.workspace = true
 clap.workspace = true
 pass-cracker-core = { path = "../core" }
+pass-cracker-server = { path = "../server" }
+pass-cracker-client = { path = "../client" }
 tracing.workspace = true
 tracing-subscriber.workspace = true

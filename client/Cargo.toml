@@ -1,0 +1,8 @@
+[package]
+name = "pass-cracker-client"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+pass-cracker-core = { workspace = true }
+thiserror.workspace = true
