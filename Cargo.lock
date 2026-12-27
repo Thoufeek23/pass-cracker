@@ -300,54 +300,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pass-cracker-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "pass-cracker-client",
- "pass-cracker-core",
- "pass-cracker-server",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "pass-cracker-client"
-version = "0.1.0"
-dependencies = [
- "pass-cracker-core",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "pass-cracker-core"
-version = "0.1.0"
-dependencies = [
- "hex",
- "md-5",
- "num",
- "rand 0.9.5",
- "scrypt",
- "sha2",
- "sha3",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
-name = "pass-cracker-server"
-version = "0.1.0"
-dependencies = [
- "pass-cracker-core",
- "hex",
- "stretto",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -586,6 +538,54 @@ dependencies = [
  "redox_syscall",
  "smallvec",
  "windows-link",
+]
+
+[[package]]
+name = "pass-cracker-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "pass-cracker-client",
+ "pass-cracker-core",
+ "pass-cracker-server",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "pass-cracker-client"
+version = "0.1.0"
+dependencies = [
+ "pass-cracker-core",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "pass-cracker-core"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "md-5",
+ "num",
+ "rand 0.9.5",
+ "scrypt",
+ "sha2",
+ "sha3",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "pass-cracker-server"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "pass-cracker-core",
+ "stretto",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
